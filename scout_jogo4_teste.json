@@ -1,0 +1,36 @@
+{
+    "data_analise": "20/05/2026 15:58",
+    "frames_analisados": 150,
+    "adversario": {
+        "formacao_principal": "3-5-2",
+        "posse_bola_pct": 25,
+        "zona_pressao": "Meio Esquerdo",
+        "zona_fraca": "Ataque Esquerdo",
+        "estilo_jogo": "Equilibrado",
+        "compacidade": 0.47,
+        "transicoes_sofridas": 12
+    },
+    "pontos_fracos": [
+        "Formacao 3-5-2: Pontas vulneraveis a bolas em profundidade",
+        "Zona menos coberta: Ataque Esquerdo",
+        "Time reativo - surpreenda com posse organizada"
+    ],
+    "sugestoes_taticas": [
+        "Formacao recomendada: Use 4-3-3 com pontas rapidos pelos flancos",
+        "Direcione jogadas para: Ataque Esquerdo",
+        "Paciencia na construcao - evite passes longos",
+        "Use laterais para abrir espacos e cruzamentos",
+        "Treine bolas paradas - podem ser decisivas"
+    ],
+    "pressao_por_zona": {
+        "Defesa Esquerda": 2276,
+        "Defesa Central": 2693,
+        "Defesa Direita": 641,
+        "Meio Esquerdo": 4332,
+        "Centro": 4105,
+        "Meio Direito": 1502,
+        "Ataque Esquerdo": 116,
+        "Ataque Central": 245,
+        "Ataque Direito": 262
+    }
+}

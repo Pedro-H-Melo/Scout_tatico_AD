@@ -1,0 +1,36 @@
+{
+    "data_analise": "21/05/2026 18:26",
+    "frames_analisados": 150,
+    "adversario": {
+        "formacao_principal": "5-4-1",
+        "posse_bola_pct": 75,
+        "zona_pressao": "Centro",
+        "zona_fraca": "Ataque Esquerdo",
+        "estilo_jogo": "Equilibrado",
+        "compacidade": 0.56,
+        "transicoes_sofridas": 12
+    },
+    "pontos_fracos": [
+        "Formação 5-4-1: Time reativo — vulnerável quando pressão alta falha",
+        "Zona menos coberta: Ataque Esquerdo",
+        "Muita posse — pressão alta pode forçar erros"
+    ],
+    "sugestoes_taticas": [
+        "Formação recomendada: Use 4-3-3 para amplitude e forçar erros",
+        "Direcione jogadas para: Ataque Esquerdo",
+        "Bolas longas nas costas da defesa",
+        "Pressione alto para forçar erros do goleiro",
+        "Treine bolas paradas — podem ser decisivas"
+    ],
+    "pressao_por_zona": {
+        "Defesa Esquerda": 1430,
+        "Defesa Central": 3944,
+        "Defesa Direita": 1622,
+        "Meio Esquerdo": 1700,
+        "Centro": 5026,
+        "Meio Direito": 3174,
+        "Ataque Esquerdo": 238,
+        "Ataque Central": 461,
+        "Ataque Direito": 333
+    }
+}

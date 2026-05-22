@@ -1,0 +1,36 @@
+{
+    "data_analise": "06/05/2026 15:36",
+    "frames_analisados": 28,
+    "adversario": {
+        "formacao_principal": "5-3-2",
+        "posse_bola_pct": 0,
+        "zona_pressao": "Defesa Central",
+        "zona_fraca": "Ataque Central",
+        "estilo_jogo": "Equilibrado",
+        "compacidade": 0.47,
+        "transicoes_sofridas": 0
+    },
+    "pontos_fracos": [
+        "Formação 5-3-2: Bolas paradas e chutes de fora da área",
+        "Zona menos coberta: Ataque Central — exploit com bolas nessa região",
+        "Time reativo — pode ser surpreendido com posse organizada e paciência"
+    ],
+    "sugestoes_taticas": [
+        "Formação recomendada: Use 3-4-3 para pressionar alto e criar superioridade",
+        "Direcione as jogadas para: Ataque Central",
+        "Tenha paciência na construção — evite passes longos sem apoio",
+        "Use laterais para abrir espaços e criar cruzamentos",
+        "Treine bolas paradas — podem ser decisivas contra esse adversário"
+    ],
+    "pressao_por_zona": {
+        "Defesa Esquerda": 21,
+        "Defesa Central": 135,
+        "Defesa Direita": 59,
+        "Meio Esquerdo": 4,
+        "Centro": 59,
+        "Meio Direito": 28,
+        "Ataque Esquerdo": 0,
+        "Ataque Central": 1,
+        "Ataque Direito": 0
+    }
+}
