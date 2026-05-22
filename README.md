@@ -1,237 +1,126 @@
-# ♻️ Detector Inteligente de Recicláveis com IA
+# ⚽ Scout Tático
 
-Sistema completo de visão computacional capaz de detectar, classificar e analisar materiais recicláveis em tempo real utilizando Inteligência Artificial com YOLOv8.
+> **Análise tática profissional de futebol por Inteligência Artificial** — detecta jogadores, identifica formações, gera relatórios automáticos e oferece um chatbot tático com IA para auxiliar treinadores.
 
----
-
-## 📌 Sobre o Projeto
-
-Este projeto utiliza técnicas modernas de **visão computacional** para identificar objetos recicláveis através de uma webcam, classificando automaticamente os materiais e gerando estatísticas em tempo real.
-
-Além disso, o sistema possui um mecanismo de **rastreamento inteligente**, evitando contagens duplicadas e permitindo a coleta de dados para evolução contínua do modelo.
+![Tech](https://img.shields.io/badge/Python-3.11-blue?logo=python)
+![Tech](https://img.shields.io/badge/React-18-61DAFB?logo=react)
+![Tech](https://img.shields.io/badge/Tailwind-3.4-38B2AC?logo=tailwindcss)
+![Tech](https://img.shields.io/badge/YOLOv8-Ultralytics-purple)
 
 ---
 
-## 🚀 Funcionalidades
+## 🎯 A Problemática
 
-✔️ Detecção de objetos em tempo real
-✔️ Classificação automática de materiais
-✔️ Rastreamento de objetos (ID único por objeto)
-✔️ Evita contagem duplicada
-✔️ Interface visual com bounding boxes
-✔️ Salvamento automático de imagens detectadas
-✔️ Separação entre reciclável e não reciclável
-✔️ Geração de estatísticas em JSON
-✔️ Dashboard em tempo real na tela
-✔️ Base pronta para aprendizado contínuo
+O futebol moderno passou por uma revolução nos últimos anos. A análise tática baseada em dados deixou de ser um diferencial e se tornou uma necessidade competitiva.
 
----
+Segundo a CBF, existem mais de **29.000 clubes registrados no Brasil**. A grande maioria desses clubes não possui nenhuma ferramenta de análise tática automatizada — o processo ainda é feito manualmente, com treinadores assistindo horas de vídeo para tentar identificar padrões do adversário.
 
-## 🧠 Classes Detectadas
+Esse processo manual apresenta **três problemas críticos**:
 
-* Plástico
-* Metal
-* Vidro
-* Papel
-* Lixo Comum
+### ⏱️ Primeiro — Eficiência
+Um analista humano leva em média **8 a 12 horas por semana** para analisar um adversário. Esse tempo poderia ser usado no treinamento.
 
----
+### 🎯 Segundo — Precisão
+A análise humana é subjetiva e sujeita a erros de percepção. Padrões táticos repetitivos podem passar despercebidos sem um sistema automatizado.
 
-## 🧪 Resultados do Modelo
+### 📊 Terceiro — Acessibilidade
+O conhecimento tático fica centralizado em poucos profissionais especializados, sem uma forma padronizada de registrar e comparar análises ao longo do tempo.
 
-| Métrica      | Valor |
-| ------------ | ----- |
-| Precisão (P) | 80.5% |
-| Recall (R)   | 62.4% |
-| mAP@50       | 73.1% |
-| mAP@50-95    | 52.2% |
+### ❓ Pergunta de Pesquisa
+
+Diante disso, surge a seguinte questão:
+
+> **É possível automatizar a análise tática de futebol com precisão suficiente para apoiar a tomada de decisão de treinadores?**
+
+O **Scout Tático** foi desenvolvido para responder exatamente essa pergunta.
 
 ---
 
-## 🛠️ Tecnologias Utilizadas
+## ✨ Funcionalidades
 
-* Python
-* OpenCV
-* YOLOv8 (Ultralytics)
-* NumPy
-* Pillow (PIL)
-* JSON
+### 🤖 Inteligência Artificial
+- Detecção YOLOv8 treinada com **2.899 imagens** — **98,9% de precisão**
+- Classificação automática de times por cor (K-Means)
+- Detecção automática de formações (4-3-3, 4-4-2, 3-5-2...)
+- Chatbot tático com IA (Llama 3.3 70B via Groq)
 
----
+### 📊 Análise Tática
+- 🔥 **Heatmap de movimentação** — onde cada time atuou
+- ⏱️ **Timeline de formações** — como o adversário mudou durante o jogo
+- ⚔️ **Comparação de jogos** lado a lado
+- 🗺️ Mapa de pressão por 9 zonas do campo
+- ⚠️ Pontos fracos automáticos e sugestões táticas
+- 📸 Captura visual da formação com linhas conectando jogadores
 
-## 📂 Estrutura do Projeto
-
-```
-📦 projeto
- ┣ 📜 detector_yolo.py
- ┣ 📜 dataset.yaml
- ┣ 📜 classes.json
- ┣ 📜 estatisticas.json
- ┣ 📂 capturas
- ┃ ┣ 📂 reciclavel
- ┃ ┗ 📂 nao_reciclavel
- ┣ 📂 dataset_yolo
- ┣ 📂 runs
- ┗ 📜 README.md
-```
+### 🌐 Painel Web
+- Interface moderna em React + Tailwind CSS
+- Upload drag-and-drop de vídeo
+- Histórico de jogos (SQLite)
+- Exportação em PDF
+- Acesso pelo celular via rede local
+- Processamento em background
 
 ---
 
-## ⚙️ Instalação
+## 🛠️ Stack
 
-### 1. Clone o repositório
+**Backend:** Python · Flask · YOLOv8 · OpenCV · NumPy · scikit-learn · SQLite · ReportLab · Groq API
 
+**Frontend:** React 18 · Vite · Tailwind CSS · Lucide Icons
+
+---
+
+## 📦 Como Rodar
+
+### Pré-requisitos
+- Python 3.11+ (Anaconda recomendado)
+- Node.js 18+
+- Chave gratuita do Groq
+
+### Configuração
 ```bash
-git clone https://github.com/SEU_USUARIO/detector-reciclaveis-ia.git
-cd detector-reciclaveis-ia
+# 1. Clone
+git clone https://github.com/WilliamRuan18/Scout_tatico.git
+cd Scout_tatico
+
+# 2. Crie .env com sua chave Groq
+echo "GROQ_API_KEY=sua_chave_aqui" > .env
+
+# 3. Instale dependências Python
+pip install ultralytics opencv-python numpy flask python-dotenv reportlab
+
+# 4. Inicie o backend
+python painel_web.py
 ```
 
----
-
-### 2. Instale as dependências
-
+### Em outro terminal:
 ```bash
-pip install ultralytics opencv-python numpy pillow
+cd scout-frontend
+npm install
+npm run dev
 ```
 
----
-
-## ▶️ Como Executar
-
-```bash
-python detector_yolo.py
-```
-
-📷 O sistema abrirá a webcam e iniciará a detecção automaticamente.
+Acesse **http://localhost:5173**
 
 ---
 
-## 🧪 Treinamento do Modelo
+## 📊 Resultados do Modelo
 
-```python
-from ultralytics import YOLO
-
-model = YOLO("yolov8n.pt")
-
-model.train(
-    data="dataset.yaml",
-    epochs=30,
-    imgsz=640,
-    batch=8
-)
-```
+| Métrica | Valor |
+|---|---|
+| Precisão — Jogadores | **98,9%** |
+| Precisão — Goleiros | **98,1%** |
+| Precisão — Árbitros | **96,1%** |
+| mAP@50 Geral | **84,5%** |
+| Dataset | **2.899 imagens** |
 
 ---
 
-## 🔄 Aprendizado Contínuo (IA Auto Evolutiva)
+## 🎓 Sobre
 
-O sistema permite:
+Projeto acadêmico desenvolvido para **Computação Gráfica e Realidade Virtual** — orientação do **Prof. Petros Barreto Da Silva**.
 
-* Capturar novos dados automaticamente
-* Armazenar imagens detectadas
-* Utilizar esses dados para novos treinamentos
-
-📌 Isso possibilita evolução constante da IA.
+**Integrantes:** Alyson Carvalho · William Ruan · Pedro Henrique · Mauricio Carlos
 
 ---
 
-## 💾 Salvamento de Dados
-
-### 📸 Imagens
-
-As imagens detectadas são armazenadas automaticamente:
-
-```
-capturas/
- ┣ reciclavel/
- ┗ nao_reciclavel/
-```
-
----
-
-### 📊 Estatísticas
-
-Arquivo gerado automaticamente:
-
-```json
-estatisticas.json
-```
-
-Exemplo:
-
-```json
-{
-    "Plástico": 10,
-    "Metal": 5,
-    "Vidro": 3,
-    "Papel": 7,
-    "Lixo Comum": 2
-}
-```
-
----
-
-## ⚠️ Observações Importantes
-
-🚫 Arquivos pesados não estão incluídos no repositório:
-
-* Modelos `.pt`
-* Datasets `.zip`
-
-👉 Utilize links externos para download.
-
----
-
-## 📥 Dataset e Modelo
-
-📌 Dataset:
-(Adicionar link do Roboflow ou Google Drive)
-
-📌 Modelo treinado:
-(Adicionar link do modelo .pt)
-
----
-
-## 🎯 Aplicações
-
-* Coleta seletiva automatizada
-* Reciclagem inteligente
-* Projetos ambientais
-* Smart Cities
-* Educação e pesquisa em IA
-
----
-
-## 🔥 Diferenciais do Projeto
-
-⭐ Rastreamento inteligente (sem duplicação)
-⭐ Sistema completo end-to-end
-⭐ Interface visual personalizada
-⭐ Geração automática de dados
-⭐ Base para IA auto evolutiva
-
----
-
-## 📈 Melhorias Futuras
-
-* Interface gráfica (GUI)
-* Deploy em Raspberry Pi
-* Integração com IoT
-* Aumento da acurácia do modelo
-* Aplicativo mobile
-
----
-
-## 👨‍💻 Autor
-
-William Ruan
-
----
-
-## 📄 Licença
-
-Este projeto é de uso acadêmico e educacional.
-
----
-
-# ♻️ Tecnologia aplicada à sustentabilidade
