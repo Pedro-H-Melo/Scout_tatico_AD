@@ -171,5 +171,3 @@ Projeto acadêmico desenvolvido para **Computação Gráfica e Realidade Virtual
 - [ ] Análise de transmissão ao vivo
 
 ---
-
-> *"Times profissionais pagam R$150.000 por temporada para ter isso. O nosso roda de graça em qualquer computador com 95% de precisão."*
