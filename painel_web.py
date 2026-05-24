@@ -50,20 +50,28 @@ def carregar_env():
     print("✓ Variáveis carregadas do .env")
 
 carregar_env()
-GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
+GROQ_API_KEY     = os.getenv("GROQ_API_KEY", "")
+NGROK_AUTHTOKEN  = os.getenv("NGROK_AUTHTOKEN", "")
 
 app = Flask(__name__)
 DB_PATH       = "scout_historico.db"
 UPLOAD_FOLDER = "uploads_temp"
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
-# Estado global do processamento
-processamento_status = {
-    "rodando":    False,
-    "progresso":  0,
-    "mensagem":   "",
-    "adversario": "",
-    "erro":       ""
+# ── FILA DE PROCESSAMENTO ──
+import queue
+import uuid as uuid_lib
+
+# Fila de jobs aguardando processamento
+fila_jobs = queue.Queue()
+
+# Dicionário de status de cada job (chave: job_id)
+jobs_status = {}  # { job_id: { adversario, progresso, mensagem, status, erro, ... } }
+
+# Status do worker (qual job está sendo processado AGORA)
+worker_status = {
+    "rodando":  False,
+    "job_id":   None,
 }
 
 
@@ -1287,57 +1295,46 @@ DADOS REAIS DA ANÁLISE:
 
 
 
-# ── UPLOAD E PROCESSAMENTO DE VÍDEO ───────────────────────────────────────────
-@app.route("/api/upload_video", methods=["POST"])
-def api_upload_video():
-    """Recebe o vídeo e inicia o processamento em background."""
-    global processamento_status
-    if processamento_status["rodando"]:
-        return jsonify({"erro": "Já existe um processamento em andamento. Aguarde terminar."}), 400
+# ── UPLOAD E PROCESSAMENTO DE VÍDEO (com fila) ───────────────────────────────
+def worker_processamento():
+    """Worker que processa jobs da fila um por vez, em background."""
+    global worker_status
+    while True:
+        job_id = fila_jobs.get()  # bloqueia até ter algo na fila
+        job = jobs_status.get(job_id)
+        if not job:
+            fila_jobs.task_done()
+            continue
 
-    if "video" not in request.files:
-        return jsonify({"erro": "Nenhum vídeo enviado."}), 400
-
-    arquivo  = request.files["video"]
-    adversario = request.form.get("adversario", "Adversário").strip() or "Adversário"
-
-    if arquivo.filename == "":
-        return jsonify({"erro": "Nome de arquivo inválido."}), 400
-
-    # Salva o vídeo na pasta temporária
-    nome_arquivo = f"video_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{arquivo.filename}"
-    caminho      = os.path.join(UPLOAD_FOLDER, nome_arquivo)
-    arquivo.save(caminho)
-
-    # Inicia processamento em thread separada
-    def processar_em_background():
-        global processamento_status
-        processamento_status["rodando"]    = True
-        processamento_status["progresso"]  = 0
-        processamento_status["adversario"] = adversario
-        processamento_status["erro"]       = ""
-        processamento_status["mensagem"]   = "Iniciando processamento..."
+        # Marca este como o job sendo processado agora
+        worker_status["rodando"] = True
+        worker_status["job_id"]  = job_id
+        job["status"]      = "processando"
+        job["iniciado_em"] = datetime.now().isoformat()
+        job["mensagem"]    = "Iniciando processamento..."
+        job["progresso"]   = 0
 
         try:
             import sys
+            caminho     = job["caminho"]
+            adversario  = job["adversario"]
             caminho_abs = os.path.abspath(caminho)
             script_path = os.path.abspath("processar_video.py")
 
-            print(f"[UPLOAD] Python:   {sys.executable}")
-            print(f"[UPLOAD] Script:   {script_path}")
-            print(f"[UPLOAD] Vídeo:    {caminho_abs}")
-            print(f"[UPLOAD] Existe?:  {os.path.exists(script_path)}")
+            print(f"[WORKER] Job {job_id[:8]} | Adversário: {adversario}")
 
             if not os.path.exists(script_path):
-                processamento_status["erro"]    = "processar_video.py não encontrado!"
-                processamento_status["mensagem"] = "❌ Arquivo processar_video.py não existe na pasta atual."
-                return
+                job["status"]   = "erro"
+                job["erro"]     = "processar_video.py não encontrado!"
+                job["mensagem"] = "❌ Arquivo processar_video.py não existe."
+                continue
 
             cmd = [sys.executable, script_path,
                    "--video", caminho_abs,
                    "--adversario", adversario]
-
-            print(f"[UPLOAD] Comando: {cmd}")
+            cor_adv = job.get("cor_adv", "")
+            if cor_adv:
+                cmd.extend(["--cor-adv", cor_adv])
 
             proc = subprocess.Popen(
                 cmd, stdout=subprocess.PIPE,
@@ -1349,44 +1346,145 @@ def api_upload_video():
             for line in proc.stdout:
                 line = line.strip()
                 if line:
-                    print(f"[VIDEO] {line}")  # log no terminal
-                    processamento_status["mensagem"] = line
+                    print(f"[VIDEO][{job_id[:8]}] {line}")
+                    job["mensagem"] = line
                     if "%" in line and "Frame" in line:
                         try:
                             pct = float(line.split("[")[1].split("%")[0].strip())
-                            processamento_status["progresso"] = int(pct)
+                            job["progresso"] = int(pct)
                         except:
                             pass
 
             proc.wait()
-            print(f"[UPLOAD] Return code: {proc.returncode}")
             if proc.returncode == 0:
-                processamento_status["progresso"] = 100
-                processamento_status["mensagem"]  = "✅ Processamento concluído!"
+                job["progresso"]    = 100
+                job["mensagem"]     = "✅ Processamento concluído!"
+                job["status"]       = "concluido"
+                job["finalizado_em"] = datetime.now().isoformat()
             else:
-                processamento_status["erro"]      = "Erro durante o processamento."
-                processamento_status["mensagem"]  = "❌ Falha no processamento."
+                job["status"]   = "erro"
+                job["erro"]     = "Erro durante o processamento."
+                job["mensagem"] = "❌ Falha no processamento."
         except Exception as e:
-            processamento_status["erro"]    = str(e)
-            processamento_status["mensagem"] = f"Erro: {e}"
+            job["status"]   = "erro"
+            job["erro"]     = str(e)
+            job["mensagem"] = f"Erro: {e}"
         finally:
-            processamento_status["rodando"] = False
+            worker_status["rodando"] = False
+            worker_status["job_id"]  = None
             # Remove vídeo temporário
             try:
-                os.remove(caminho)
+                os.remove(job["caminho"])
             except:
                 pass
+            fila_jobs.task_done()
 
-    t = threading.Thread(target=processar_em_background, daemon=True)
-    t.start()
 
-    return jsonify({"mensagem": f"Processamento iniciado para '{adversario}'!"})
+# Inicia o worker em uma thread daemon (roda sempre em background)
+worker_thread = threading.Thread(target=worker_processamento, daemon=True)
+worker_thread.start()
+
+
+@app.route("/api/upload_video", methods=["POST"])
+def api_upload_video():
+    """Recebe o vídeo e adiciona à fila de processamento."""
+    if "video" not in request.files:
+        return jsonify({"erro": "Nenhum vídeo enviado."}), 400
+
+    arquivo    = request.files["video"]
+    adversario = request.form.get("adversario", "Adversário").strip() or "Adversário"
+    cor_adv    = request.form.get("cor_adv", "").strip()  # ex: "#FF0000"
+
+    if arquivo.filename == "":
+        return jsonify({"erro": "Nome de arquivo inválido."}), 400
+
+    # Salva o vídeo
+    nome_arquivo = f"video_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{arquivo.filename}"
+    caminho      = os.path.join(UPLOAD_FOLDER, nome_arquivo)
+    arquivo.save(caminho)
+
+    # Cria o job e adiciona à fila
+    job_id = str(uuid_lib.uuid4())
+    jobs_status[job_id] = {
+        "id":          job_id,
+        "adversario":  adversario,
+        "cor_adv":     cor_adv,
+        "caminho":     caminho,
+        "status":      "aguardando",  # aguardando | processando | concluido | erro
+        "progresso":   0,
+        "mensagem":    "Na fila aguardando processamento...",
+        "erro":        "",
+        "criado_em":   datetime.now().isoformat(),
+    }
+    fila_jobs.put(job_id)
+
+    # Calcula posição na fila
+    posicao = sum(1 for jid, j in jobs_status.items() if j["status"] == "aguardando")
+
+    return jsonify({
+        "mensagem": f"✅ Vídeo '{adversario}' adicionado à fila!",
+        "job_id":   job_id,
+        "posicao":  posicao,
+    })
 
 
 @app.route("/api/status_processamento")
 def api_status_processamento():
-    """Retorna o status atual do processamento."""
-    return jsonify(processamento_status)
+    """Retorna o status do job atual (compatibilidade com frontend antigo)."""
+    # Pega o job sendo processado agora
+    if worker_status["rodando"] and worker_status["job_id"]:
+        job = jobs_status.get(worker_status["job_id"], {})
+        return jsonify({
+            "rodando":    True,
+            "progresso":  job.get("progresso", 0),
+            "mensagem":   job.get("mensagem", ""),
+            "adversario": job.get("adversario", ""),
+            "erro":       job.get("erro", ""),
+        })
+    # Pega o último job concluído ou com erro
+    jobs_finalizados = [j for j in jobs_status.values() if j["status"] in ("concluido", "erro")]
+    if jobs_finalizados:
+        j = sorted(jobs_finalizados, key=lambda x: x.get("finalizado_em", ""), reverse=True)[0]
+        return jsonify({
+            "rodando":    False,
+            "progresso":  j.get("progresso", 0),
+            "mensagem":   j.get("mensagem", ""),
+            "adversario": j.get("adversario", ""),
+            "erro":       j.get("erro", ""),
+        })
+    return jsonify({"rodando": False, "progresso": 0, "mensagem": "", "adversario": "", "erro": ""})
+
+
+@app.route("/api/fila")
+def api_fila():
+    """Retorna todos os jobs e a fila atual."""
+    # Lista jobs ordenados por data de criação
+    jobs = sorted(jobs_status.values(), key=lambda x: x.get("criado_em", ""))
+    # Remove o caminho do arquivo da resposta (segurança)
+    jobs_limpos = [{k: v for k, v in j.items() if k != "caminho"} for j in jobs]
+    return jsonify({
+        "jobs":      jobs_limpos,
+        "rodando":   worker_status["rodando"],
+        "tamanho":   fila_jobs.qsize(),
+    })
+
+
+@app.route("/api/fila/<job_id>", methods=["DELETE"])
+def api_fila_remover(job_id):
+    """Remove um job da fila (apenas se estiver aguardando)."""
+    job = jobs_status.get(job_id)
+    if not job:
+        return jsonify({"erro": "Job não encontrado."}), 404
+    if job["status"] != "aguardando":
+        return jsonify({"erro": "Job já em processamento — não pode ser removido."}), 400
+    # Marca como cancelado
+    job["status"]   = "cancelado"
+    job["mensagem"] = "Removido da fila pelo usuário"
+    try:
+        os.remove(job["caminho"])
+    except:
+        pass
+    return jsonify({"mensagem": "Job removido da fila."})
 
 
 # ── EXPORTAR PDF ───────────────────────────────────────────────────────────────
@@ -1537,10 +1635,29 @@ if __name__ == "__main__":
     print("\n" + "="*50)
     print("  PAINEL WEB — Scout Tático")
     print("="*50)
-    print("\n  Acesse no navegador:")
+    print("\n  Acesso local:")
     print("  http://localhost:5000")
-    print("\n  Pressione Ctrl+C para parar\n")
 
+    # ── Túnel ngrok do React (porta 5173) — único túnel da conta gratuita ──
+    if NGROK_AUTHTOKEN:
+        try:
+            from pyngrok import ngrok, conf
+            conf.get_default().auth_token = NGROK_AUTHTOKEN
+
+            # Túnel ÚNICO apontando para o React (5173)
+            # O React tem proxy interno que redireciona /api/* para o Python (5000)
+            tunnel = ngrok.connect(5173, "http")
+            print("\n  🌍 Acesso PÚBLICO (qualquer rede do mundo):")
+            print(f"  ⚛  Painel React: {tunnel.public_url}")
+            print("\n  ⚠ Compartilhe esta URL com quem quiser acessar.")
+            print("  💡 O React redireciona automaticamente as chamadas para a API.")
+        except Exception as e:
+            print(f"\n  [Aviso] Nao foi possivel iniciar ngrok: {e}")
+            print("  Continuando apenas no acesso local...")
+    else:
+        print("\n  💡 Para acesso PUBLICO, configure NGROK_AUTHTOKEN no .env")
+
+    print("\n  Pressione Ctrl+C para parar\n")
     app.run(debug=False, port=5000, host="0.0.0.0")
 
 

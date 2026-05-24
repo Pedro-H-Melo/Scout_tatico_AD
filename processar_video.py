@@ -105,12 +105,17 @@ def salvar_no_banco(relatorio, adversario, video):
 
 # ── CLASSIFICADOR DE TIMES ─────────────────────────────────────────────────────
 class ClassificadorTimes:
-    def __init__(self):
-        self.amostras  = []
-        self.centro_a  = None
-        self.centro_b  = None
-        self.calibrado = False
-        self.N_CAL     = 60
+    def __init__(self, cor_adv_ref=None):
+        """
+        cor_adv_ref: BGR da cor da camisa do adversário (lista [B, G, R]) ou None.
+                     Se fornecida, força o classificador a alocar essa cor como adversário.
+        """
+        self.amostras    = []
+        self.centro_a    = None  # adversário
+        self.centro_b    = None  # nosso time
+        self.calibrado   = False
+        self.N_CAL       = 60
+        self.cor_adv_ref = np.array(cor_adv_ref, dtype=np.float32) if cor_adv_ref else None
 
     def _roi(self, frame, x1, y1, x2, y2):
         h, w = y2-y1, x2-x1
@@ -141,14 +146,28 @@ class ClassificadorTimes:
         dados = np.array(self.amostras, dtype=np.float32)
         crit  = (cv2.TERM_CRITERIA_EPS+cv2.TERM_CRITERIA_MAX_ITER, 50, 0.5)
         _, _, centros = cv2.kmeans(dados, 2, None, crit, 15, cv2.KMEANS_PP_CENTERS)
-        hsv_a = cv2.cvtColor(np.uint8([[centros[0].astype(np.uint8)]]), cv2.COLOR_BGR2HSV)[0][0]
-        hsv_b = cv2.cvtColor(np.uint8([[centros[1].astype(np.uint8)]]), cv2.COLOR_BGR2HSV)[0][0]
-        if hsv_a[1] >= hsv_b[1]:
-            self.centro_a, self.centro_b = centros[0], centros[1]
+
+        # Se o usuário forneceu a cor do adversário, atribui automaticamente
+        if self.cor_adv_ref is not None:
+            d0 = np.linalg.norm(centros[0] - self.cor_adv_ref)
+            d1 = np.linalg.norm(centros[1] - self.cor_adv_ref)
+            if d0 <= d1:
+                self.centro_a, self.centro_b = centros[0], centros[1]
+            else:
+                self.centro_a, self.centro_b = centros[1], centros[0]
+            print(f"[Classificador] Times calibrados usando cor de referência!")
+            print(f"  Cor de referência (adv) BGR: {self.cor_adv_ref.astype(int)}")
         else:
-            self.centro_a, self.centro_b = centros[1], centros[0]
+            # Fallback: pega o de maior saturação como adversário
+            hsv_a = cv2.cvtColor(np.uint8([[centros[0].astype(np.uint8)]]), cv2.COLOR_BGR2HSV)[0][0]
+            hsv_b = cv2.cvtColor(np.uint8([[centros[1].astype(np.uint8)]]), cv2.COLOR_BGR2HSV)[0][0]
+            if hsv_a[1] >= hsv_b[1]:
+                self.centro_a, self.centro_b = centros[0], centros[1]
+            else:
+                self.centro_a, self.centro_b = centros[1], centros[0]
+            print(f"[Classificador] Times calibrados automaticamente (sem cor de referência)!")
+
         self.calibrado = True
-        print(f"[Classificador] Times calibrados automaticamente!")
         print(f"  Adv BGR: {self.centro_a.astype(int)}")
         print(f"  Nosso BGR: {self.centro_b.astype(int)}")
 
@@ -318,7 +337,7 @@ class AnaliseTatica:
 
 
 # ── PROCESSADOR PRINCIPAL ──────────────────────────────────────────────────────
-def processar(video_path, adversario):
+def processar(video_path, adversario, cor_adv=None):
     print("\n" + "="*55)
     print(f"  PROCESSANDO: {Path(video_path).name}")
     print(f"  Adversário:  {adversario}")
@@ -341,7 +360,7 @@ def processar(video_path, adversario):
     print(f"[Vídeo] Resolução: {w_frame}x{h_frame}")
 
     model   = YOLO(MODEL_PATH)
-    clf     = ClassificadorTimes()
+    clf     = ClassificadorTimes(cor_adv_ref=cor_adv)
     analise = AnaliseTatica()
     analise.fps_video    = fps_video
     analise.total_frames = total_frames
@@ -606,11 +625,26 @@ if __name__ == "__main__":
     parser.add_argument("--video",      required=True, help="Caminho do vídeo")
     parser.add_argument("--adversario", default="Adversário",
                         help="Nome do time adversário (ex: 'Real Madrid')")
+    parser.add_argument("--cor-adv",    default=None,
+                        help="Cor da camisa do adversário em hex (ex: '#FF0000' para vermelho)")
     args = parser.parse_args()
 
     if not Path(args.video).exists():
         print(f"[ERRO] Vídeo não encontrado: {args.video}")
         exit(1)
 
+    # Converte hex em BGR
+    cor_bgr = None
+    if args.cor_adv:
+        try:
+            hex_str = args.cor_adv.lstrip("#")
+            r = int(hex_str[0:2], 16)
+            g = int(hex_str[2:4], 16)
+            b = int(hex_str[4:6], 16)
+            cor_bgr = [b, g, r]  # OpenCV usa BGR
+            print(f"[INFO] Cor do adversário definida: #{hex_str} (BGR: {cor_bgr})")
+        except Exception as e:
+            print(f"[AVISO] Cor inválida '{args.cor_adv}': {e}. Usando classificação automática.")
+
     init_db()
-    processar(args.video, args.adversario)
+    processar(args.video, args.adversario, cor_adv=cor_bgr)

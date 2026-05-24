@@ -1,6 +1,7 @@
 import { X, FileText } from 'lucide-react'
-import Heatmap from './Heatmap'
-import Timeline from './Timeline'
+import Heatmap   from './Heatmap'
+import Timeline  from './Timeline'
+import Formacao  from './Formacao'
 
 const ZONA_ORDEM = [
   ['Ataque Esquerdo',  'Ataque Centro',  'Ataque Direito'],
@@ -47,6 +48,9 @@ export default function JogoModal({ jogo, onClose }) {
             <StatBox label="Zona Pressão" value={jogo.zona_pressao}  color="green-brand" />
             <StatBox label="Estilo"       value={jogo.estilo}        color="gold" small />
           </div>
+
+          {/* Formação detalhada (foto + SVG) */}
+          <Formacao jogoId={jogo.id} formacaoPrincipal={jogo.formacao} />
 
           {/* Pressão por zona */}
           {Object.keys(pres).length > 0 && (
