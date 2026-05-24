@@ -18,9 +18,17 @@ import json
 import sqlite3
 import threading
 import subprocess
-from datetime import datetime
+import bcrypt
+import jwt
+from functools import wraps
+from datetime import datetime, timedelta
 from pathlib import Path
 from flask import Flask, render_template_string, jsonify, request, send_file
+
+# ── SEGREDO PARA JWT (gerado uma vez e salvo no .env) ──
+JWT_SECRET = os.getenv("JWT_SECRET", "scout-tatico-secret-key-change-me-2026")
+JWT_ALGO   = "HS256"
+JWT_EXP_DAYS = 7
 
 # Carrega variáveis de ambiente do arquivo .env
 try:
@@ -75,10 +83,61 @@ worker_status = {
 }
 
 
+# ── HELPERS DE AUTENTICAÇÃO ────────────────────────────────────────────────────
+def gerar_token(usuario):
+    """Cria um JWT com expiração de 7 dias."""
+    payload = {
+        "user_id": usuario["id"],
+        "email":   usuario["email"],
+        "nome":    usuario["nome"],
+        "exp":     datetime.utcnow() + timedelta(days=JWT_EXP_DAYS),
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGO)
+
+
+def validar_token(token):
+    """Valida JWT e retorna payload ou None."""
+    try:
+        return jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGO])
+    except (jwt.ExpiredSignatureError, jwt.InvalidTokenError):
+        return None
+
+
+def usuario_atual():
+    """Retorna o usuário do header Authorization ou None se for guest."""
+    auth = request.headers.get("Authorization", "")
+    if not auth.startswith("Bearer "):
+        return None
+    payload = validar_token(auth.replace("Bearer ", ""))
+    return payload
+
+
+def login_obrigatorio(func):
+    """Decorator: exige usuário logado."""
+    @wraps(func)
+    def wrapper(*args, **kwargs):
+        user = usuario_atual()
+        if not user:
+            return jsonify({"erro": "Login obrigatório"}), 401
+        return func(*args, **kwargs)
+    return wrapper
+
+
 # ── BANCO DE DADOS ─────────────────────────────────────────────────────────────
 def init_db():
     conn = sqlite3.connect(DB_PATH)
     c    = conn.cursor()
+
+    # ── TABELA DE USUÁRIOS ──
+    c.execute("""
+        CREATE TABLE IF NOT EXISTS usuarios (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            email        TEXT UNIQUE NOT NULL,
+            nome         TEXT NOT NULL,
+            senha_hash   TEXT NOT NULL,
+            criado_em    TEXT NOT NULL
+        )
+    """)
 
     c.execute("""
         CREATE TABLE IF NOT EXISTS jogos (
@@ -93,9 +152,26 @@ def init_db():
             estilo        TEXT,
             compacidade   REAL,
             frames        INTEGER,
-            relatorio     TEXT
+            relatorio     TEXT,
+            usuario_id    INTEGER DEFAULT 1
         )
     """)
+
+    # Adiciona coluna usuario_id se ainda não existe (migração)
+    try:
+        c.execute("ALTER TABLE jogos ADD COLUMN usuario_id INTEGER DEFAULT 1")
+    except sqlite3.OperationalError:
+        pass  # coluna já existe
+
+    # Cria usuário admin "William" com id=1 se não existir
+    c.execute("SELECT COUNT(*) FROM usuarios WHERE id = 1")
+    if c.fetchone()[0] == 0:
+        senha_padrao = bcrypt.hashpw(b"admin123", bcrypt.gensalt()).decode("utf-8")
+        c.execute("""
+            INSERT INTO usuarios (id, email, nome, senha_hash, criado_em)
+            VALUES (1, ?, ?, ?, ?)
+        """, ("admin@scouttatico.com", "William (Admin)", senha_padrao, datetime.now().isoformat()))
+        print("[AUTH] Usuário admin criado | email: admin@scouttatico.com | senha: admin123")
 
     c.execute("""
         CREATE TABLE IF NOT EXISTS jogadas (
@@ -113,7 +189,7 @@ def init_db():
     conn.close()
 
 
-def salvar_jogo(relatorio: dict, nome_adversario: str = "Adversário", video: str = ""):
+def salvar_jogo(relatorio: dict, nome_adversario: str = "Adversário", video: str = "", usuario_id: int = 1):
     conn = sqlite3.connect(DB_PATH)
     c    = conn.cursor()
     adv  = relatorio.get("adversario", {})
@@ -121,8 +197,8 @@ def salvar_jogo(relatorio: dict, nome_adversario: str = "Adversário", video: st
     c.execute("""
         INSERT INTO jogos
         (data, adversario, video, formacao, posse_adv, zona_pressao,
-         zona_fraca, estilo, compacidade, frames, relatorio)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         zona_fraca, estilo, compacidade, frames, relatorio, usuario_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (
         relatorio.get("data_analise", datetime.now().strftime("%d/%m/%Y %H:%M")),
         nome_adversario,
@@ -135,6 +211,7 @@ def salvar_jogo(relatorio: dict, nome_adversario: str = "Adversário", video: st
         adv.get("compacidade", 0),
         relatorio.get("frames_analisados", 0),
         json.dumps(relatorio, ensure_ascii=False),
+        usuario_id,
     ))
 
     jogo_id = c.lastrowid
@@ -143,10 +220,13 @@ def salvar_jogo(relatorio: dict, nome_adversario: str = "Adversário", video: st
     return jogo_id
 
 
-def carregar_jogos():
+def carregar_jogos(usuario_id=None):
     conn   = sqlite3.connect(DB_PATH)
     c      = conn.cursor()
-    c.execute("SELECT * FROM jogos ORDER BY id DESC")
+    if usuario_id is not None:
+        c.execute("SELECT * FROM jogos WHERE usuario_id = ? ORDER BY id DESC", (usuario_id,))
+    else:
+        c.execute("SELECT * FROM jogos ORDER BY id DESC")
     cols   = [d[0] for d in c.description]
     jogos  = [dict(zip(cols, row)) for row in c.fetchall()]
     conn.close()
@@ -1128,9 +1208,88 @@ def api_deletar_tudo():
     return jsonify({"mensagem": "Histórico apagado com sucesso!"})
 
 
+# ── ROTAS DE AUTENTICAÇÃO ──────────────────────────────────────────────────────
+@app.route("/api/auth/cadastrar", methods=["POST"])
+def api_cadastrar():
+    dados = request.json or {}
+    email = (dados.get("email") or "").strip().lower()
+    nome  = (dados.get("nome")  or "").strip()
+    senha = dados.get("senha") or ""
+
+    if not email or "@" not in email:
+        return jsonify({"erro": "Email inválido"}), 400
+    if len(nome) < 2:
+        return jsonify({"erro": "Nome muito curto"}), 400
+    if len(senha) < 6:
+        return jsonify({"erro": "Senha deve ter pelo menos 6 caracteres"}), 400
+
+    conn = sqlite3.connect(DB_PATH)
+    c    = conn.cursor()
+
+    # Verifica se email já existe
+    c.execute("SELECT id FROM usuarios WHERE email = ?", (email,))
+    if c.fetchone():
+        conn.close()
+        return jsonify({"erro": "Email já cadastrado"}), 400
+
+    # Cria usuário
+    senha_hash = bcrypt.hashpw(senha.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+    c.execute("""
+        INSERT INTO usuarios (email, nome, senha_hash, criado_em)
+        VALUES (?, ?, ?, ?)
+    """, (email, nome, senha_hash, datetime.now().isoformat()))
+    user_id = c.lastrowid
+    conn.commit()
+    conn.close()
+
+    # Gera token
+    usuario = {"id": user_id, "email": email, "nome": nome}
+    token = gerar_token(usuario)
+    return jsonify({"token": token, "usuario": usuario, "mensagem": "Cadastro realizado com sucesso!"})
+
+
+@app.route("/api/auth/login", methods=["POST"])
+def api_login():
+    dados = request.json or {}
+    email = (dados.get("email") or "").strip().lower()
+    senha = dados.get("senha") or ""
+
+    if not email or not senha:
+        return jsonify({"erro": "Email e senha são obrigatórios"}), 400
+
+    conn = sqlite3.connect(DB_PATH)
+    c    = conn.cursor()
+    c.execute("SELECT id, email, nome, senha_hash FROM usuarios WHERE email = ?", (email,))
+    row = c.fetchone()
+    conn.close()
+
+    if not row:
+        return jsonify({"erro": "Email ou senha incorretos"}), 401
+
+    user_id, em, nome, senha_hash = row
+    if not bcrypt.checkpw(senha.encode("utf-8"), senha_hash.encode("utf-8")):
+        return jsonify({"erro": "Email ou senha incorretos"}), 401
+
+    usuario = {"id": user_id, "email": em, "nome": nome}
+    token = gerar_token(usuario)
+    return jsonify({"token": token, "usuario": usuario, "mensagem": "Login realizado com sucesso!"})
+
+
+@app.route("/api/auth/me")
+def api_me():
+    user = usuario_atual()
+    if not user:
+        return jsonify({"usuario": None, "modo_demo": True})
+    return jsonify({"usuario": {"id": user["user_id"], "email": user["email"], "nome": user["nome"]}, "modo_demo": False})
+
+
 @app.route("/api/jogos")
 def api_jogos():
-    return jsonify(carregar_jogos())
+    user = usuario_atual()
+    if user:
+        return jsonify(carregar_jogos(usuario_id=user["user_id"]))
+    # Guest: vê só os jogos do admin (id=1) — modo demo público
+    return jsonify(carregar_jogos(usuario_id=1))
 
 
 @app.route("/api/jogo/<int:jogo_id>")
@@ -1139,6 +1298,61 @@ def api_jogo(jogo_id):
     if jogo:
         return jsonify(jogo)
     return jsonify({"erro": "Jogo não encontrado"}), 404
+
+
+@app.route("/api/capturas/<int:jogo_id>")
+def api_capturas(jogo_id):
+    """Lista as imagens de formação capturadas durante o processamento."""
+    jogo = carregar_jogo(jogo_id)
+    if not jogo:
+        return jsonify({"erro": "Jogo não encontrado"}), 404
+    rel = jogo.get("relatorio", {})
+    pasta = rel.get("pasta_capturas")
+    if not pasta or not os.path.exists(pasta):
+        return jsonify({"capturas": []})
+
+    # Lista todos os arquivos JPG da pasta e identifica a formação no nome
+    imagens = []
+    for arq in sorted(os.listdir(pasta)):
+        if not arq.lower().endswith((".jpg", ".jpeg", ".png")):
+            continue
+        # Extrai formação do nome: formacao_4_3_3_min0023.jpg -> 4-3-3
+        partes = arq.replace(".jpg", "").replace(".jpeg", "").split("_")
+        formacao = "?"
+        if len(partes) >= 4 and partes[0] == "formacao":
+            # pega os números até encontrar "min"
+            nums = []
+            for p in partes[1:]:
+                if p.startswith("min"):
+                    break
+                if p.isdigit():
+                    nums.append(p)
+            if nums:
+                formacao = "-".join(nums)
+        imagens.append({
+            "arquivo":   arq,
+            "formacao":  formacao,
+            "url":       f"/api/captura/{jogo_id}/{arq}"
+        })
+    return jsonify({"capturas": imagens, "pasta": pasta})
+
+
+@app.route("/api/captura/<int:jogo_id>/<path:filename>")
+def api_captura_imagem(jogo_id, filename):
+    """Serve uma imagem específica de captura."""
+    jogo = carregar_jogo(jogo_id)
+    if not jogo:
+        return "", 404
+    rel = jogo.get("relatorio", {})
+    pasta = rel.get("pasta_capturas")
+    if not pasta or not os.path.exists(pasta):
+        return "", 404
+    # Segurança: evita path traversal
+    filename_seguro = os.path.basename(filename)
+    caminho_completo = os.path.join(pasta, filename_seguro)
+    if not os.path.exists(caminho_completo):
+        return "", 404
+    return send_file(caminho_completo, mimetype="image/jpeg")
 
 
 @app.route("/api/heatmap/<int:jogo_id>")
@@ -1335,6 +1549,8 @@ def worker_processamento():
             cor_adv = job.get("cor_adv", "")
             if cor_adv:
                 cmd.extend(["--cor-adv", cor_adv])
+            uid = job.get("usuario_id", 1)
+            cmd.extend(["--usuario-id", str(uid)])
 
             proc = subprocess.Popen(
                 cmd, stdout=subprocess.PIPE,
@@ -1391,6 +1607,10 @@ def api_upload_video():
     if "video" not in request.files:
         return jsonify({"erro": "Nenhum vídeo enviado."}), 400
 
+    # Identifica o usuário (ou usa admin se for guest)
+    user = usuario_atual()
+    user_id = user["user_id"] if user else 1
+
     arquivo    = request.files["video"]
     adversario = request.form.get("adversario", "Adversário").strip() or "Adversário"
     cor_adv    = request.form.get("cor_adv", "").strip()  # ex: "#FF0000"
@@ -1407,6 +1627,7 @@ def api_upload_video():
     job_id = str(uuid_lib.uuid4())
     jobs_status[job_id] = {
         "id":          job_id,
+        "usuario_id":  user_id,
         "adversario":  adversario,
         "cor_adv":     cor_adv,
         "caminho":     caminho,
