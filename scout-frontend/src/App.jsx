@@ -27,6 +27,7 @@ export default function App() {
   const [jogos, setJogos]           = useState([])
   const [jogoAberto, setJogoAberto] = useState(null)
   const [comparando, setComparando] = useState(false)
+  const [verAnalise, setVerAnalise] = useState(false)
 
   // Verifica se há sessão salva ao iniciar
   useEffect(() => {
@@ -171,7 +172,7 @@ export default function App() {
         <UploadCard onJogoProcessado={carregarJogos} />
         <Fila onAtualizar={carregarJogos} />
 
-        {jogos.length >= 2 && (
+      {jogos.length >= 2 && (
           <div className="mb-6">
             <button
               onClick={() => setComparando(true)}
@@ -181,6 +182,15 @@ export default function App() {
               Comparar Jogos
             </button>
           </div>
+        )}
+
+        {usuario && (
+          <button
+            onClick={() => setVerAnalise(true)}
+            className="bg-gradient-to-r from-green-600 to-teal-500 hover:opacity-90 text-white px-5 py-2.5 rounded-lg font-semibold text-sm flex items-center gap-2 transition-opacity shadow-lg mb-4"
+          >
+            Analise de Dados
+          </button>
         )}
 
         <JogosList
@@ -198,6 +208,7 @@ export default function App() {
 
       {jogoAberto && <JogoModal jogo={jogoAberto} onClose={() => setJogoAberto(null)} />}
       {comparando && <Comparacao jogos={jogos} onClose={() => setComparando(false)} />}
+      {verAnalise && <AnaliseDados onFechar={() => setVerAnalise(false)} />}
     </div>
   )
 }
