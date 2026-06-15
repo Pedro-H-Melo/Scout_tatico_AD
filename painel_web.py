@@ -11,7 +11,7 @@ Uso:
 Instalar dependências:
   pip install flask
 """
-
+import pandas as pd
 import os
 import io
 import json
@@ -1845,8 +1845,260 @@ def api_exportar_pdf(jogo_id):
     nome_arquivo = f"scout_{jogo.get('adversario','relatorio').replace(' ','_')}.pdf"
     return send_file(buf, mimetype="application/pdf",
                      as_attachment=True, download_name=nome_arquivo)
+# -- ANALISE DE DADOS ---------------------------------------------------------
+@app.route('/api/analise/geral', methods=['GET'])
+@login_obrigatorio
+def api_analise_geral():
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        df = pd.read_sql_query("SELECT * FROM jogos", conn)
+        conn.close()
 
+        if df.empty:
+            return jsonify({"erro": "Nenhum jogo encontrado"}), 404
+
+        resultado = {
+    "total_jogos": int(len(df)),
+    "adversarios_unicos": int(df['adversario'].nunique()),
+    "posse_media": float(round(df['posse_adv'].mean(), 1)),
+    "posse_maxima": float(round(df['posse_adv'].max(), 1)),
+    "posse_minima": float(round(df['posse_adv'].min(), 1)),
+    "formacoes": {k: int(v) for k, v in df['formacao'].value_counts().to_dict().items()},
+    "zonas_pressao": {k: int(v) for k, v in df['zona_pressao'].value_counts().to_dict().items()},
+    "zonas_fracas": {k: int(v) for k, v in df['zona_fraca'].value_counts().to_dict().items()},
+    "estilos": {k: int(v) for k, v in df['estilo'].value_counts().to_dict().items()},
+    "compacidade_media": float(round(df['compacidade'].mean(), 2)),
+    "formacao_dominante": str(df['formacao'].mode()[0]),
+    "jogos": [
+        {
+            "id": int(r['id']),
+            "data": str(r['data']),
+            "adversario": str(r['adversario']),
+            "formacao": str(r['formacao']),
+            "posse_adv": int(r['posse_adv']),
+            "zona_pressao": str(r['zona_pressao']),
+            "zona_fraca": str(r['zona_fraca']),
+            "estilo": str(r['estilo']),
+            "compacidade": float(r['compacidade']),
+        }
+        for _, r in df.iterrows()
+    ],
+}
+        return jsonify(resultado)
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
+@app.route('/api/analise/adversario/<nome>', methods=['GET'])
+@login_obrigatorio
+def api_analise_adversario(nome):
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        df = pd.read_sql_query("SELECT * FROM jogos WHERE adversario LIKE ?",
+                               conn, params=[f"%{nome}%"])
+        conn.close()
+
+        if df.empty:
+            return jsonify({"erro": f"Nenhum jogo encontrado para: {nome}"}), 404
+
+        resultado = {
+            "adversario": nome,
+            "total_jogos": len(df),
+            "posse_media": round(df['posse_adv'].mean(), 1),
+            "formacao_mais_usada": df['formacao'].mode()[0],
+            "zona_pressao_favorita": df['zona_pressao'].mode()[0],
+            "zona_fraca_recorrente": df['zona_fraca'].mode()[0],
+            "compacidade_media": round(df['compacidade'].mean(), 2),
+            "jogos": df[['id','data','formacao','posse_adv',
+                         'estilo','compacidade']].to_dict(orient='records'),
+        }
+        return jsonify(resultado)
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return jsonify({"erro": str(e)}), 500
+
+        # -- EXPORTAR PDF COM GRAFICOS ------------------------------------------------
+@app.route('/api/analise/exportar-pdf', methods=['GET'])
+def api_exportar_analise_pdf():
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        df = pd.read_sql_query("SELECT * FROM jogos", conn)
+        conn.close()
+
+        if df.empty:
+            return jsonify({"erro": "Nenhum jogo encontrado"}), 404
+
+        import plotly.graph_objects as go
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib import colors
+        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Image, Table, TableStyle
+        from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+        from reportlab.lib.units import cm
+        import tempfile, io
+
+        # Gera graficos como imagem
+        def grafico_para_bytes(fig):
+            return fig.to_image(format="png", width=700, height=350)
+
+        # Grafico posse
+        fig1 = go.Figure(go.Bar(
+            x=[f"{r['adversario']}" for _, r in df.iterrows()],
+            y=df['posse_adv'].tolist(),
+            marker_color='#e63946'
+        ))
+        fig1.update_layout(title='Posse de Bola por Jogo', paper_bgcolor='white', plot_bgcolor='white')
+        img1 = grafico_para_bytes(fig1)
+
+        # Grafico formacoes
+        form_counts = df['formacao'].value_counts()
+        fig2 = go.Figure(go.Bar(x=form_counts.index.tolist(), y=form_counts.values.tolist(), marker_color='#457b9d'))
+        fig2.update_layout(title='Formacoes Mais Usadas', paper_bgcolor='white', plot_bgcolor='white')
+        img2 = grafico_para_bytes(fig2)
+
+        # Grafico estilos
+        estilo_counts = df['estilo'].value_counts()
+        fig3 = go.Figure(go.Pie(labels=estilo_counts.index.tolist(), values=estilo_counts.values.tolist()))
+        fig3.update_layout(title='Estilos de Jogo', paper_bgcolor='white')
+        img3 = grafico_para_bytes(fig3)
+
+        # Monta PDF
+        buffer = io.BytesIO()
+        doc = SimpleDocTemplate(buffer, pagesize=A4,
+                                rightMargin=2*cm, leftMargin=2*cm,
+                                topMargin=2*cm, bottomMargin=2*cm)
+        styles = getSampleStyleSheet()
+        titulo_style = ParagraphStyle('titulo', parent=styles['Title'], fontSize=18, textColor=colors.HexColor('#e63946'))
+        subtitulo_style = ParagraphStyle('sub', parent=styles['Heading2'], fontSize=13, textColor=colors.HexColor('#333333'))
+
+        elementos = []
+        elementos.append(Paragraph("Scout Tatico — Analise de Dados", titulo_style))
+        elementos.append(Spacer(1, 0.5*cm))
+        elementos.append(Paragraph(f"Total de jogos: {len(df)} | Adversarios: {df['adversario'].nunique()}", styles['Normal']))
+        elementos.append(Paragraph(f"Posse media: {df['posse_adv'].mean():.1f}% | Formacao dominante: {df['formacao'].mode()[0]}", styles['Normal']))
+        elementos.append(Spacer(1, 0.5*cm))
+
+        # Tabela de jogos
+        elementos.append(Paragraph("Historico de Jogos", subtitulo_style))
+        tabela_dados = [['Data', 'Adversario', 'Formacao', 'Posse', 'Estilo']]
+        for _, r in df.iterrows():
+            tabela_dados.append([r['data'], r['adversario'], r['formacao'], f"{r['posse_adv']}%", r['estilo']])
+        tabela = Table(tabela_dados, colWidths=[3.5*cm, 3.5*cm, 2.5*cm, 2*cm, 5*cm])
+        tabela.setStyle(TableStyle([
+            ('BACKGROUND', (0,0), (-1,0), colors.HexColor('#e63946')),
+            ('TEXTCOLOR', (0,0), (-1,0), colors.white),
+            ('FONTSIZE', (0,0), (-1,-1), 9),
+            ('GRID', (0,0), (-1,-1), 0.5, colors.grey),
+            ('ROWBACKGROUNDS', (0,1), (-1,-1), [colors.white, colors.HexColor('#f5f5f5')]),
+        ]))
+        elementos.append(tabela)
+        elementos.append(Spacer(1, 0.5*cm))
+
+        # Graficos
+        for img_bytes, titulo in [(img1, 'Posse de Bola'), (img2, 'Formacoes'), (img3, 'Estilos')]:
+            elementos.append(Paragraph(titulo, subtitulo_style))
+            img_buf = io.BytesIO(img_bytes)
+            elementos.append(Image(img_buf, width=15*cm, height=7.5*cm))
+            elementos.append(Spacer(1, 0.3*cm))
+
+        doc.build(elementos)
+        buffer.seek(0)
+
+        return send_file(buffer, mimetype='application/pdf',
+                        as_attachment=True, download_name='analise_scout_tatico.pdf')
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+
+# -- EXPORTAR WORD COM GRAFICOS -----------------------------------------------
+@app.route('/api/analise/exportar-docx', methods=['GET'])
+
+def api_exportar_analise_docx():
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        df = pd.read_sql_query("SELECT * FROM jogos", conn)
+        conn.close()
+
+        if df.empty:
+            return jsonify({"erro": "Nenhum jogo encontrado"}), 404
+
+        import plotly.graph_objects as go
+        from docx import Document
+        from docx.shared import Inches, Pt, RGBColor
+        from docx.enum.text import WD_ALIGN_PARAGRAPH
+        import io
+
+        def grafico_para_bytes(fig):
+            return fig.to_image(format="png", width=700, height=350)
+
+        # Graficos
+        fig1 = go.Figure(go.Bar(
+            x=[r['adversario'] for _, r in df.iterrows()],
+            y=df['posse_adv'].tolist(),
+            marker_color='#e63946'
+        ))
+        fig1.update_layout(title='Posse de Bola por Jogo', paper_bgcolor='white', plot_bgcolor='white')
+        img1 = grafico_para_bytes(fig1)
+
+        form_counts = df['formacao'].value_counts()
+        fig2 = go.Figure(go.Bar(x=form_counts.index.tolist(), y=form_counts.values.tolist(), marker_color='#457b9d'))
+        fig2.update_layout(title='Formacoes Mais Usadas', paper_bgcolor='white', plot_bgcolor='white')
+        img2 = grafico_para_bytes(fig2)
+
+        estilo_counts = df['estilo'].value_counts()
+        fig3 = go.Figure(go.Pie(labels=estilo_counts.index.tolist(), values=estilo_counts.values.tolist()))
+        fig3.update_layout(title='Estilos de Jogo', paper_bgcolor='white')
+        img3 = grafico_para_bytes(fig3)
+
+        # Monta Word
+        doc = Document()
+
+        # Titulo
+        titulo = doc.add_heading('Scout Tatico — Analise de Dados', 0)
+        titulo.alignment = WD_ALIGN_PARAGRAPH.CENTER
+
+        # Resumo
+        doc.add_heading('Resumo Executivo', level=1)
+        doc.add_paragraph(f"Total de jogos analisados: {len(df)}")
+        doc.add_paragraph(f"Adversarios unicos: {df['adversario'].nunique()}")
+        doc.add_paragraph(f"Posse media adversaria: {df['posse_adv'].mean():.1f}%")
+        doc.add_paragraph(f"Formacao mais usada: {df['formacao'].mode()[0]}")
+        doc.add_paragraph(f"Zona de pressao mais comum: {df['zona_pressao'].mode()[0]}")
+        doc.add_paragraph(f"Zona fraca mais recorrente: {df['zona_fraca'].mode()[0]}")
+
+        # Tabela
+        doc.add_heading('Historico de Jogos', level=1)
+        tabela = doc.add_table(rows=1, cols=5)
+        tabela.style = 'Table Grid'
+        cabecalho = tabela.rows[0].cells
+        for i, col in enumerate(['Data', 'Adversario', 'Formacao', 'Posse', 'Estilo']):
+            cabecalho[i].text = col
+
+        for _, r in df.iterrows():
+            linha = tabela.add_row().cells
+            linha[0].text = str(r['data'])
+            linha[1].text = str(r['adversario'])
+            linha[2].text = str(r['formacao'])
+            linha[3].text = f"{r['posse_adv']}%"
+            linha[4].text = str(r['estilo'])
+
+        # Graficos
+        doc.add_heading('Graficos', level=1)
+        for img_bytes, titulo_img in [(img1, 'Posse de Bola'), (img2, 'Formacoes'), (img3, 'Estilos de Jogo')]:
+            doc.add_heading(titulo_img, level=2)
+            img_buf = io.BytesIO(img_bytes)
+            doc.add_picture(img_buf, width=Inches(6))
+
+        buffer = io.BytesIO()
+        doc.save(buffer)
+        buffer.seek(0)
+
+        return send_file(buffer, mimetype='application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                        as_attachment=True, download_name='analise_scout_tatico.docx')
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
 # ── MAIN ───────────────────────────────────────────────────────────────────────
+
 if __name__ == "__main__":
     init_db()
     n = importar_jsons()
