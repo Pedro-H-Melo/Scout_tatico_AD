@@ -1920,6 +1920,7 @@ def api_analise_adversario(nome):
 
         # -- EXPORTAR PDF COM GRAFICOS ------------------------------------------------
 @app.route('/api/analise/exportar-pdf', methods=['GET'])
+@login_obrigatorio
 def api_exportar_analise_pdf():
     try:
         conn = sqlite3.connect(DB_PATH)
@@ -2012,7 +2013,7 @@ def api_exportar_analise_pdf():
 
 # -- EXPORTAR WORD COM GRAFICOS -----------------------------------------------
 @app.route('/api/analise/exportar-docx', methods=['GET'])
-
+@login_obrigatorio
 def api_exportar_analise_docx():
     try:
         conn = sqlite3.connect(DB_PATH)

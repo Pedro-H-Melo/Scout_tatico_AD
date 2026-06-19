@@ -16,7 +16,9 @@ runs/
 dataset_futebol/
 
 # Banco de dados
-scout_historico.db
+*.db
+*.sqlite
+*.sqlite3
 
 # Vídeos e capturas
 *.mp4
@@ -25,10 +27,19 @@ scout_historico.db
 uploads_temp/
 capturas_*/
 
+# Relatórios gerados pelo sistema
+relatorios/*.pdf
+
 # Node (React)
 node_modules/
 dist/
+build/
 .vite/
+*.tsbuildinfo
+
+# Logs
+*.log
+npm-debug.log*
 
 # Editor
 .vscode/
